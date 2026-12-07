@@ -1,0 +1,231 @@
+--!nonstrict
+-- SADO TELEPORT - Ragdoll soccer ball tools + Teleport to Ball button. Studs, world space, Y up.
+-- NOT run in-game here. Optional executor functions are called only if they exist.
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local LocalPlayer = Players.LocalPlayer
+
+local env = (getgenv and getgenv()) or _G
+if env.__SadoTeleport then pcall(env.__SadoTeleport.stop) end
+
+local Config = {
+    BallName = nil,          -- optional: exact name from Dex; nil = auto-detect
+    GoalTarget = nil,        -- Vector3; press H in the goal to set it
+    BringKey = Enum.KeyCode.T,
+    SendKey = Enum.KeyCode.G,
+    SetGoalKey = Enum.KeyCode.H,
+    DiagKey = Enum.KeyCode.J,
+    TeleportKey = Enum.KeyCode.Y,
+    InFrontOfMe = 4,         -- studs (untuned)
+    HoldSeconds = 0.6,       -- how long to re-pin the ball (untuned)
+    TeleportOffset = 3,      -- studs from the ball's edge (untuned)
+    TeleportHeight = 3,      -- studs above the ball's center (untuned)
+    MaxPlausibleDistance = 2000,
+}
+
+local connections = {}
+local holdConn = nil
+local gui = nil
+
+local function isFiniteVec(v)
+    return v.X == v.X and v.Y == v.Y and v.Z == v.Z
+        and math.abs(v.X) < 1e6 and math.abs(v.Y) < 1e6 and math.abs(v.Z) < 1e6
+end
+
+local function getRoot()
+    local char = LocalPlayer.Character
+    if not char then return nil end
+    for _, name in ipairs({ "HumanoidRootPart", "Torso", "UpperTorso", "Head" }) do
+        local p = char:FindFirstChild(name)
+        if p and p:IsA("BasePart") then return p end
+    end
+    return nil
+end
+
+local function partOf(inst)
+    if inst:IsA("BasePart") then return inst end
+    if inst:IsA("Model") then
+        return inst.PrimaryPart or inst:FindFirstChildWhichIsA("BasePart", true)
+    end
+    return nil
+end
+
+local function findBall()
+    if Config.BallName then
+        local inst = Workspace:FindFirstChild(Config.BallName, true)
+        return inst and partOf(inst) or nil
+    end
+    -- Heuristic auto-detect: unanchored part, "ball" in name or Ball shape, plausible size.
+    local root = getRoot()
+    local best, bestDist
+    for _, d in ipairs(Workspace:GetDescendants()) do
+        if d:IsA("BasePart") and not d.Anchored
+            and not (LocalPlayer.Character and d:IsDescendantOf(LocalPlayer.Character)) then
+            local isBall = d.Name:lower():find("ball") ~= nil
+                or (d:IsA("Part") and d.Shape == Enum.PartType.Ball)
+            local s = d.Size
+            if isBall and s.X > 0.5 and s.X < 15 then
+                local dist = root and (d.Position - root.Position).Magnitude or 0
+                if not bestDist or dist < bestDist then best, bestDist = d, dist end
+            end
+        end
+    end
+    if best then print("[SADO TELEPORT] auto-detected ball: " .. best:GetFullName()) end
+    return best
+end
+
+local function claimOwnership(ball, root)
+    if sethiddenproperty then
+        pcall(sethiddenproperty, LocalPlayer, "SimulationRadius", 1e9)
+        pcall(sethiddenproperty, LocalPlayer, "MaximumSimulationRadius", 1e9)
+    end
+    if firetouchinterest and root then
+        pcall(function()
+            firetouchinterest(root, ball, 0)
+            firetouchinterest(root, ball, 1)
+        end)
+    end
+end
+
+local function stopHold()
+    if holdConn then holdConn:Disconnect() holdConn = nil end
+end
+
+local function moveBall(ball, pos)
+    if not isFiniteVec(pos) then return "rejected: non-finite position" end
+    local root = getRoot()
+    if root and (pos - root.Position).Magnitude > Config.MaxPlausibleDistance then
+        return "rejected: implausible distance"
+    end
+    claimOwnership(ball, root)
+    stopHold()
+    local untilT = os.clock() + Config.HoldSeconds
+    holdConn = RunService.Heartbeat:Connect(function()
+        if not ball.Parent or os.clock() > untilT then stopHold() return end
+        ball.AssemblyLinearVelocity = Vector3.zero
+        ball.AssemblyAngularVelocity = Vector3.zero
+        ball.CFrame = CFrame.new(pos)
+    end)
+    return "ball pinned at " .. tostring(pos)
+end
+
+local function bringBall()
+    local ball, root = findBall(), getRoot()
+    if not ball then return "ball not found: set Config.BallName or check Dex" end
+    if not root then return "no character part found" end
+    if ball.Anchored then return "ball is Anchored: server controls it" end
+    return moveBall(ball, (root.CFrame * CFrame.new(0, 0, -Config.InFrontOfMe)).Position)
+end
+
+local function sendBall()
+    local ball = findBall()
+    if not ball then return "ball not found: set Config.BallName or check Dex" end
+    if not Config.GoalTarget then return "GoalTarget is nil: press H in the goal first" end
+    return moveBall(ball, Config.GoalTarget)
+end
+
+local function setGoalHere()
+    local r = getRoot()
+    if not r then return "no character part found" end
+    Config.GoalTarget = r.Position + Vector3.new(0, 2, 0) -- ball center height, untuned
+    return "GoalTarget = " .. tostring(Config.GoalTarget)
+end
+
+local function diagnose()
+    local ball, root = findBall(), getRoot()
+    print("[SADO TELEPORT] ball:", ball and ball:GetFullName() or "NOT FOUND")
+    print("[SADO TELEPORT] character part:", root and root.Name or "NOT FOUND")
+    if ball then
+        print("[SADO TELEPORT] Anchored:", ball.Anchored, "Size:", ball.Size)
+        print("[SADO TELEPORT] children:")
+        for _, c in ipairs(ball:GetChildren()) do print("   ", c.ClassName, c.Name) end
+        if isnetworkowner then
+            print("[SADO TELEPORT] isnetworkowner:", pcall(isnetworkowner, ball) and isnetworkowner(ball))
+        else
+            print("[SADO TELEPORT] isnetworkowner: executor function missing")
+        end
+        local before = ball.Position
+        local r = bringBall()
+        print("[SADO TELEPORT] action:", r)
+        task.delay(Config.HoldSeconds + 0.5, function()
+            print("[SADO TELEPORT] 0.5s after release, moved from start by:",
+                (ball.Position - before).Magnitude, "studs; distance to me:",
+                root and (ball.Position - root.Position).Magnitude or "n/a")
+        end)
+    end
+end
+
+local function teleportToBall()
+    local ball = findBall()
+    if not ball then return "ball not found: set Config.BallName or check Dex" end
+    local char, root = LocalPlayer.Character, getRoot()
+    if not char or not root then return "no character part found" end
+    local ballPos = ball.Position
+    if not isFiniteVec(ballPos) then return "rejected: non-finite ball position" end
+
+    -- Stand on the side you are already on, so you don't land inside the ball.
+    local away = root.Position - ballPos
+    local flat = Vector3.new(away.X, 0, away.Z)
+    local dir = flat.Magnitude > 0.1 and flat.Unit or Vector3.new(1, 0, 0)
+    local target = ballPos + dir * (ball.Size.X / 2 + Config.TeleportOffset)
+        + Vector3.new(0, Config.TeleportHeight, 0)
+
+    -- PivotTo moves the whole model, so it also works while ragdolled
+    -- (moving only one body part would tear the ragdoll apart).
+    char:PivotTo(CFrame.lookAt(target, Vector3.new(ballPos.X, target.Y, ballPos.Z)))
+    for _, p in ipairs(char:GetDescendants()) do
+        if p:IsA("BasePart") then
+            p.AssemblyLinearVelocity = Vector3.zero
+            p.AssemblyAngularVelocity = Vector3.zero
+        end
+    end
+    return "teleported to ball: " .. ball:GetFullName()
+end
+
+local function createButton()
+    local g = Instance.new("ScreenGui")
+    g.Name = "SadoTeleport"
+    g.ResetOnSpawn = false
+    local b = Instance.new("TextButton")
+    b.Name = "TeleportToBall"
+    b.Size = UDim2.fromOffset(160, 44)
+    b.Position = UDim2.new(0, 12, 0.5, 0)
+    b.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+    b.TextColor3 = Color3.new(1, 1, 1)
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 16
+    b.Text = "SADO TELEPORT"
+    b.Parent = g
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
+    b.Activated:Connect(function() print("[SADO TELEPORT]", teleportToBall()) end) -- mouse and touch
+
+    local ok = pcall(function()
+        g.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+    end)
+    if not ok or not g.Parent then g.Parent = LocalPlayer:WaitForChild("PlayerGui") end
+    return g
+end
+gui = createButton()
+
+table.insert(connections, UserInputService.InputBegan:Connect(function(input)
+    if UserInputService:GetFocusedTextBox() then return end
+    local k = input.KeyCode
+    if k == Config.BringKey then print("[SADO TELEPORT]", bringBall())
+    elseif k == Config.SendKey then print("[SADO TELEPORT]", sendBall())
+    elseif k == Config.SetGoalKey then print("[SADO TELEPORT]", setGoalHere())
+    elseif k == Config.DiagKey then diagnose()
+    elseif k == Config.TeleportKey then print("[SADO TELEPORT]", teleportToBall()) end
+end))
+
+local api = { Config = Config, diagnose = diagnose, teleportToBall = teleportToBall }
+function api.stop()
+    if gui then gui:Destroy() gui = nil end
+    stopHold()
+    for _, c in ipairs(connections) do c:Disconnect() end
+    table.clear(connections)
+end
+env.__SadoTeleport = api
+print("[SADO TELEPORT] loaded. T = bring, G = send, H = set goal here, J = diagnose, Y = teleport to ball")
+return api
