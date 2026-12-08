@@ -1,0 +1,860 @@
+--[[
+	Kyro.Vs | Plaza Finder  (Steal a Brainrot)
+	Shows what every other player has inside their base, sorted by the best brainrot.
+
+	- Tap a base header to expand / collapse its full list
+	- Search box: filter by player name, brainrot name, rarity or mutation
+	- Drag by the top bar. "-" minimizes, "X" closes.
+]]
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local localPlayer = Players.LocalPlayer
+
+-- stream in more of the map locally so distant bases actually load before we scan them
+pcall(function()
+	workspace.StreamingMinRadius = 4000
+	workspace.StreamingTargetRadius = 8000
+end)
+
+if _G.KyroPlazaFinder and _G.KyroPlazaFinder.destroy then
+	pcall(_G.KyroPlazaFinder.destroy)
+end
+
+-- ===== look =====
+local ACCENT = Color3.fromRGB(23, 212, 88)
+local ACCENT_DARK = Color3.fromRGB(14, 120, 52)
+local BG = Color3.fromRGB(11, 15, 13)
+local ROW = Color3.fromRGB(20, 27, 23)
+local TEXT = Color3.fromRGB(240, 240, 240)
+local MUTED = Color3.fromRGB(150, 165, 155)
+
+local RARITY_COLORS = {
+	common = Color3.fromRGB(190, 190, 190),
+	rare = Color3.fromRGB(70, 140, 255),
+	epic = Color3.fromRGB(170, 90, 255),
+	legendary = Color3.fromRGB(255, 190, 40),
+	mythic = Color3.fromRGB(255, 70, 70),
+	["brainrot god"] = Color3.fromRGB(255, 90, 160),
+	secret = Color3.fromRGB(40, 230, 230),
+	og = Color3.fromRGB(255, 140, 30),
+}
+
+local connections = {}
+local alive = true
+local autoRefresh = true
+local filterText = ""
+local expanded = {} -- [plotName] = true
+local lastSignature = ""
+local lastBases = {}
+
+local function track(c)
+	table.insert(connections, c)
+	return c
+end
+
+-- ===== helpers =====
+local SUFFIX_EXP = { k = 3, m = 6, b = 9, t = 12, qa = 15, qi = 18, sx = 21, sp = 24, oc = 27, no = 30, dc = 33 }
+local SUFFIX_LIST = { "", "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No", "Dc" }
+
+local function parseGen(text)
+	text = (tostring(text or ""):gsub(",", ""))
+	local num, suffix = text:match("([%d%.]+)%s*(%a*)")
+	num = tonumber(num)
+	if not num then
+		return 0
+	end
+	local exp = SUFFIX_EXP[(suffix or ""):lower()] or 0
+	return num * 10 ^ exp
+end
+
+local function formatGen(v)
+	if v <= 0 then
+		return "$0/s"
+	end
+	local idx = 1
+	while v >= 1000 and idx < #SUFFIX_LIST do
+		v = v / 1000
+		idx = idx + 1
+	end
+	return string.format("$%.1f%s/s", v, SUFFIX_LIST[idx])
+end
+
+local function esc(s)
+	s = tostring(s or "")
+	s = s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
+	return s
+end
+
+local function hex(c)
+	return string.format("%02x%02x%02x", math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
+end
+
+local function stripTags(s)
+	return (tostring(s or ""):gsub("<[^>]+>", ""))
+end
+
+local function readText(parent, name)
+	if not parent then
+		return ""
+	end
+	local obj = parent:FindFirstChild(name, true)
+	if obj and (obj:IsA("TextLabel") or obj:IsA("TextButton")) then
+		return stripTags(obj.Text)
+	end
+	return ""
+end
+
+-- ===== scanning =====
+
+-- the sign's TextLabel can still show a generic placeholder (e.g. "UR BASE") for a
+-- moment before the real owner name replicates in - never trust these as a name
+local PLACEHOLDER_TEXTS = {
+	["ur base"] = true,
+	["your base"] = true,
+	["base"] = true,
+}
+
+local function isPlaceholderText(text)
+	text = (text or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+	return text == "" or PLACEHOLDER_TEXTS[text] == true
+end
+
+local function findPlayer(ownerName)
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p.DisplayName == ownerName or p.Name == ownerName then
+			return p
+		end
+	end
+	return nil
+end
+
+-- attribute / value based lookup: returns a real Player instance if the plot (or its
+-- sign) is tagged with an owner name / userid directly - far more reliable than text
+local OWNER_ATTR_NAMES = { "Owner", "OwnerName", "Username", "PlayerName" }
+local OWNERID_ATTR_NAMES = { "OwnerUserId", "OwnerId", "UserId" }
+
+local function findOwnerPlayerByTag(plot, sign)
+	for _, inst in ipairs({ plot, sign }) do
+		if inst then
+			for _, key in ipairs(OWNER_ATTR_NAMES) do
+				local ok, v = pcall(function() return inst:GetAttribute(key) end)
+				if ok and type(v) == "string" and v ~= "" then
+					local p = findPlayer(v)
+					if p then
+						return p
+					end
+				end
+			end
+			for _, key in ipairs(OWNERID_ATTR_NAMES) do
+				local ok, v = pcall(function() return inst:GetAttribute(key) end)
+				if ok and type(v) == "number" and v > 0 then
+					local ok2, p = pcall(function() return Players:GetPlayerByUserId(v) end)
+					if ok2 and p then
+						return p
+					end
+				end
+			end
+			-- some games tag ownership with a child value instead of an attribute
+			for _, child in ipairs(inst:GetChildren()) do
+				local n = child.Name:lower()
+				if child:IsA("ObjectValue") and child.Value and child.Value:IsA("Player") then
+					return child.Value
+				elseif child:IsA("StringValue") and (n == "owner" or n:find("owner") or n:find("username")) and child.Value ~= "" then
+					local p = findPlayer(child.Value)
+					if p then
+						return p
+					end
+				elseif (child:IsA("IntValue") or child:IsA("NumberValue")) and n:find("owner") and child.Value > 0 then
+					local ok2, p = pcall(function() return Players:GetPlayerByUserId(child.Value) end)
+					if ok2 and p then
+						return p
+					end
+				end
+			end
+		end
+	end
+	return nil
+end
+
+-- last-resort fallback: if nothing above resolved an owner, check which player's
+-- character is actually standing inside the plot right now
+local function findPlayerInsidePlot(plot)
+	local ok, cf, size = pcall(function() return plot:GetBoundingBox() end)
+	if not ok then
+		return nil
+	end
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= localPlayer then
+			local char = p.Character
+			local root = char and char:FindFirstChild("HumanoidRootPart")
+			if root then
+				local rel = cf:PointToObjectSpace(root.Position)
+				if math.abs(rel.X) <= size.X / 2 + 4 and math.abs(rel.Z) <= size.Z / 2 + 4 and math.abs(rel.Y) <= size.Y / 2 + 10 then
+					return p
+				end
+			end
+		end
+	end
+	return nil
+end
+
+-- returns owner (display text), mine (true if it's your own base), resolvedPlayer (if found directly)
+local function getOwnerName(plot)
+	local sign = plot:FindFirstChild("PlotSign")
+	if not sign then
+		return nil
+	end
+	-- your own base is marked by the YourBase billboard
+	local yourBase = sign:FindFirstChild("YourBase")
+	if yourBase and yourBase:IsA("BillboardGui") and yourBase.Enabled then
+		return nil, true
+	end
+
+	-- 1) try to resolve the real owner directly via attributes/values (most reliable)
+	local tagged = findOwnerPlayerByTag(plot, sign)
+	if tagged then
+		return tagged.DisplayName, false, tagged
+	end
+
+	local label = sign:FindFirstChild("TextLabel", true)
+	local text = label and stripTags(label.Text) or ""
+	local owner = text:match("^(.-)'s Base") or text
+
+	if owner == "" or owner:lower():find("empty") then
+		return nil
+	end
+
+	-- 2) the sign can still show a generic placeholder ("UR BASE") - don't trust it as
+	--    a name; fall back to whoever is physically standing in the plot right now
+	if isPlaceholderText(owner) then
+		local nearby = findPlayerInsidePlot(plot)
+		if nearby then
+			return nearby.DisplayName, false, nearby
+		end
+		return nil -- still unresolved, skip this round - the next auto-scan may catch it
+	end
+
+	return owner
+end
+
+-- children of a plot that are NOT brainrots (everything else in the plot is a brainrot model)
+local NON_ITEM = {}
+for _, n in ipairs({
+	"PlotSign", "AnimalTarget", "Multiplier", "Spawn", "DeliveryHitbox", "Slope", "StealHitbox",
+	"LaserHitbox", "Unlock", "Skin", "Decorations", "InvisibleWalls", "Purchases", "Laser",
+	"AnimalPodiums", "Model", "FriendPanel", "MainRoot", "CashPad",
+}) do
+	NON_ITEM[n] = true
+end
+
+-- ===== FILTER: show only these brainrots for now =====
+-- set ONLY_TARGETS = false to go back to showing everything
+-- add / remove names in TARGETS (lowercase, partial match is fine)
+local ONLY_TARGETS = true
+local TARGETS = {
+	"ketchuru", "ketsuru",
+	"musturu", "mutsure",
+	"ketupat",
+	"tang tang", "tangtang",
+	"ventoliero",
+}
+
+local function isTarget(name)
+	name = tostring(name or ""):lower()
+	for _, t in ipairs(TARGETS) do
+		if name:find(t, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function attr(inst, ...)
+	for _, key in ipairs({ ... }) do
+		local v = inst:GetAttribute(key)
+		if v ~= nil then
+			return v
+		end
+	end
+	return nil
+end
+
+local function readItem(inst)
+	local name = inst.Name
+	local mutation = attr(inst, "Mutation", "mutation")
+	if mutation == nil then
+		mutation = readText(inst, "Mutation")
+	end
+	mutation = tostring(mutation or "")
+	if mutation == "None" or mutation == "Normal" then
+		mutation = ""
+	end
+	local rarity = attr(inst, "Rarity", "rarity")
+	if rarity == nil then
+		rarity = readText(inst, "Rarity")
+	end
+	rarity = tostring(rarity or "")
+
+	local gen, genText = 0, ""
+	local g = attr(inst, "Generation", "Income", "Gen", "Cash", "Production")
+	if type(g) == "number" then
+		gen = g
+		genText = formatGen(g)
+	else
+		genText = tostring(g or readText(inst, "Generation"))
+		gen = parseGen(genText)
+	end
+	return {
+		name = name,
+		rarity = rarity,
+		mutation = mutation,
+		genText = genText,
+		gen = gen,
+		count = 1,
+	}
+end
+
+-- merge identical brainrots into one line ("Noobini Pizzanini x6")
+local function groupItems(items)
+	local grouped, index = {}, {}
+	for _, it in ipairs(items) do
+		local key = it.name .. "|" .. it.mutation
+		local g = index[key]
+		if g then
+			g.count = g.count + 1
+		else
+			index[key] = it
+			table.insert(grouped, it)
+		end
+	end
+	return grouped
+end
+
+local function scanAll()
+	local bases = {}
+	local plots = workspace:FindFirstChild("Plots")
+	if not plots then
+		return bases
+	end
+	for _, plot in ipairs(plots:GetChildren()) do
+		local ok, result = pcall(function()
+			local owner, mine, resolvedPlayer = getOwnerName(plot)
+			if mine or not owner then
+				return nil
+			end
+			local items = {}
+			local total = 0
+			for _, child in ipairs(plot:GetChildren()) do
+				if not NON_ITEM[child.Name] and (child:IsA("Model") or child:IsA("BasePart")) then
+					table.insert(items, readItem(child))
+				end
+			end
+			items = groupItems(items)
+			if ONLY_TARGETS then
+				local kept = {}
+				for _, it in ipairs(items) do
+					if isTarget(it.name) then
+						table.insert(kept, it)
+					end
+				end
+				items = kept
+				if #items == 0 then
+					return nil -- base has none of the targets, hide it
+				end
+			end
+			for _, item in ipairs(items) do
+				total = total + item.gen * item.count
+			end
+			table.sort(items, function(a, b)
+				if a.gen ~= b.gen then
+					return a.gen > b.gen
+				end
+				return a.name < b.name
+			end)
+			local foundPlayer = resolvedPlayer or findPlayer(owner)
+			return {
+				plot = plot.Name,
+				owner = owner,
+				username = foundPlayer and foundPlayer.Name or owner,
+				player = foundPlayer,
+				items = items,
+				count = (function()
+					local n = 0
+					for _, it in ipairs(items) do
+						n = n + it.count
+					end
+					return n
+				end)(),
+				total = total,
+				best = items[1] and items[1].gen or 0,
+			}
+		end)
+		if ok and result then
+			table.insert(bases, result)
+		end
+	end
+	table.sort(bases, function(a, b)
+		if a.best ~= b.best then
+			return a.best > b.best
+		end
+		return a.total > b.total
+	end)
+	return bases
+end
+
+local function signatureOf(bases)
+	local parts = { filterText }
+	for _, b in ipairs(bases) do
+		table.insert(parts, b.plot .. b.owner .. #b.items .. math.floor(b.total))
+		for _, it in ipairs(b.items) do
+			table.insert(parts, it.name .. it.mutation .. it.genText .. it.count)
+		end
+		table.insert(parts, expanded[b.plot] and "1" or "0")
+	end
+	return table.concat(parts, "|")
+end
+
+-- ===== UI =====
+local gui = Instance.new("ScreenGui")
+gui.Name = "KyroVsPlazaFinder"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.DisplayOrder = 999
+
+do
+	local parented = false
+	local ok, target = pcall(function()
+		return gethui and gethui()
+	end)
+	if ok and target then
+		parented = pcall(function()
+			gui.Parent = target
+		end) and gui.Parent ~= nil
+	end
+	if not parented then
+		parented = pcall(function()
+			gui.Parent = game:GetService("CoreGui")
+		end) and gui.Parent ~= nil
+	end
+	if not parented then
+		gui.Parent = localPlayer:WaitForChild("PlayerGui")
+	end
+end
+
+local function corner(parent, radius)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius)
+	c.Parent = parent
+	return c
+end
+
+local function stroke(parent, color, thickness, transparency)
+	local s = Instance.new("UIStroke")
+	s.Color = color
+	s.Thickness = thickness or 1
+	s.Transparency = transparency or 0
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = parent
+	return s
+end
+
+local function label(parent, text, size, color, font)
+	local l = Instance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.Text = text
+	l.TextSize = size or 14
+	l.TextColor3 = color or TEXT
+	l.Font = font or Enum.Font.GothamBold
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.Parent = parent
+	return l
+end
+
+local WIDTH, FULL_H, MINI_H = 330, 440, 40
+
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.new(0, WIDTH, 0, FULL_H)
+main.Position = UDim2.new(0.5, -WIDTH / 2, 0.08, 0)
+main.BackgroundColor3 = BG
+main.BorderSizePixel = 0
+main.ClipsDescendants = true
+main.Parent = gui
+corner(main, 14)
+stroke(main, ACCENT, 2, 0.15)
+
+local top = Instance.new("Frame")
+top.Name = "TopBar"
+top.Size = UDim2.new(1, 0, 0, MINI_H)
+top.BackgroundTransparency = 1
+top.Parent = main
+
+local title = label(top, "KYRO.VS", 16, ACCENT, Enum.Font.GothamBlack)
+title.Position = UDim2.new(0, 14, 0, 0)
+title.Size = UDim2.new(0, 70, 1, 0)
+
+local subtitle = label(top, "Plaza Finder", 13, MUTED, Enum.Font.GothamMedium)
+subtitle.Position = UDim2.new(0, 86, 0, 0)
+subtitle.Size = UDim2.new(0, 100, 1, 0)
+
+local function topButton(text, xOffset)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(0, 26, 0, 26)
+	b.Position = UDim2.new(1, xOffset, 0.5, -13)
+	b.BackgroundColor3 = ROW
+	b.Text = text
+	b.TextColor3 = TEXT
+	b.TextSize = 15
+	b.Font = Enum.Font.GothamBold
+	b.AutoButtonColor = true
+	b.Parent = top
+	corner(b, 8)
+	return b
+end
+
+local closeBtn = topButton("X", -34)
+local miniBtn = topButton("-", -64)
+
+local body = Instance.new("Frame")
+body.Name = "Body"
+body.Position = UDim2.new(0, 0, 0, MINI_H)
+body.Size = UDim2.new(1, 0, 1, -MINI_H)
+body.BackgroundTransparency = 1
+body.Parent = main
+
+-- search + buttons row
+local searchBox = Instance.new("TextBox")
+searchBox.Size = UDim2.new(1, -118, 0, 30)
+searchBox.Position = UDim2.new(0, 10, 0, 2)
+searchBox.BackgroundColor3 = ROW
+searchBox.PlaceholderText = "Search player / brainrot..."
+searchBox.PlaceholderColor3 = MUTED
+searchBox.Text = ""
+searchBox.TextColor3 = TEXT
+searchBox.TextSize = 13
+searchBox.Font = Enum.Font.GothamMedium
+searchBox.ClearTextOnFocus = false
+searchBox.TextXAlignment = Enum.TextXAlignment.Left
+searchBox.Parent = body
+corner(searchBox, 8)
+stroke(searchBox, ACCENT_DARK, 1, 0.3)
+do
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 8)
+	pad.Parent = searchBox
+end
+
+local refreshBtn = Instance.new("TextButton")
+refreshBtn.Size = UDim2.new(0, 50, 0, 30)
+refreshBtn.Position = UDim2.new(1, -108, 0, 2)
+refreshBtn.BackgroundColor3 = ACCENT
+refreshBtn.Text = "Scan"
+refreshBtn.TextColor3 = Color3.fromRGB(8, 20, 12)
+refreshBtn.TextSize = 13
+refreshBtn.Font = Enum.Font.GothamBold
+refreshBtn.Parent = body
+corner(refreshBtn, 8)
+
+local autoBtn = Instance.new("TextButton")
+autoBtn.Size = UDim2.new(0, 50, 0, 30)
+autoBtn.Position = UDim2.new(1, -56, 0, 2)
+autoBtn.BackgroundColor3 = ROW
+autoBtn.Text = "Auto"
+autoBtn.TextColor3 = ACCENT
+autoBtn.TextSize = 13
+autoBtn.Font = Enum.Font.GothamBold
+autoBtn.Parent = body
+corner(autoBtn, 8)
+local autoStroke = stroke(autoBtn, ACCENT, 1, 0.1)
+
+-- list
+local list = Instance.new("ScrollingFrame")
+list.Size = UDim2.new(1, -16, 1, -62)
+list.Position = UDim2.new(0, 8, 0, 38)
+list.BackgroundTransparency = 1
+list.BorderSizePixel = 0
+list.ScrollBarThickness = 4
+list.ScrollBarImageColor3 = ACCENT
+list.CanvasSize = UDim2.new(0, 0, 0, 0)
+list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+list.Parent = body
+
+local listLayout = Instance.new("UIListLayout")
+listLayout.Padding = UDim.new(0, 6)
+listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+listLayout.Parent = list
+
+local statusLabel = label(body, "", 11, MUTED, Enum.Font.GothamMedium)
+statusLabel.Position = UDim2.new(0, 12, 1, -20)
+statusLabel.Size = UDim2.new(1, -24, 0, 16)
+statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
+
+-- ===== render =====
+local MAX_PREVIEW = 4
+
+local function matchesFilter(base)
+	if filterText == "" then
+		return true
+	end
+	if base.owner:lower():find(filterText, 1, true) then
+		return true
+	end
+	for _, it in ipairs(base.items) do
+		local s = (it.name .. " " .. it.rarity .. " " .. it.mutation):lower()
+		if s:find(filterText, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function itemColor(rarity)
+	return RARITY_COLORS[(rarity or ""):lower()] or TEXT
+end
+
+local function render(bases)
+	for _, child in ipairs(list:GetChildren()) do
+		if child:IsA("Frame") then
+			child:Destroy()
+		end
+	end
+	local shown = 0
+	for i, base in ipairs(bases) do
+		if matchesFilter(base) then
+			shown = shown + 1
+			local card = Instance.new("Frame")
+			card.LayoutOrder = i
+			card.Size = UDim2.new(1, -6, 0, 0)
+			card.AutomaticSize = Enum.AutomaticSize.Y
+			card.BackgroundColor3 = ROW
+			card.BorderSizePixel = 0
+			card.Parent = list
+			corner(card, 10)
+			local cardStroke = stroke(card, ACCENT_DARK, 1, 0.3)
+
+			local layout = Instance.new("UIListLayout")
+			layout.Padding = UDim.new(0, 2)
+			layout.SortOrder = Enum.SortOrder.LayoutOrder
+			layout.Parent = card
+			local pad = Instance.new("UIPadding")
+			pad.PaddingTop = UDim.new(0, 4)
+			pad.PaddingBottom = UDim.new(0, 6)
+			pad.PaddingLeft = UDim.new(0, 8)
+			pad.PaddingRight = UDim.new(0, 8)
+			pad.Parent = card
+
+			-- header
+			local header = Instance.new("Frame")
+			header.LayoutOrder = 0
+			header.Size = UDim2.new(1, 0, 0, 34)
+			header.BackgroundTransparency = 1
+			header.Parent = card
+
+			local headBtn = Instance.new("TextButton")
+			headBtn.Size = UDim2.new(1, -30, 1, 0)
+			headBtn.BackgroundTransparency = 1
+			headBtn.Text = ""
+			headBtn.Parent = header
+			headBtn.MouseButton1Click:Connect(function()
+				expanded[base.plot] = not expanded[base.plot]
+				lastSignature = ""
+			end)
+			headBtn.MouseEnter:Connect(function()
+				cardStroke.Transparency = 0.05
+			end)
+			headBtn.MouseLeave:Connect(function()
+				cardStroke.Transparency = 0.3
+			end)
+
+			local copyBtn = Instance.new("TextButton")
+			copyBtn.Size = UDim2.new(0, 26, 0, 26)
+			copyBtn.Position = UDim2.new(1, -26, 0.5, -13)
+			copyBtn.BackgroundColor3 = ROW
+			copyBtn.Text = "📋"
+			copyBtn.TextSize = 13
+			copyBtn.Font = Enum.Font.GothamBold
+			copyBtn.AutoButtonColor = true
+			copyBtn.Parent = header
+			corner(copyBtn, 8)
+			copyBtn.MouseButton1Click:Connect(function()
+				local ok = setclipboard and pcall(setclipboard, base.username)
+				if ok then
+					statusLabel.Text = "Copied \"" .. base.username .. "\" to clipboard"
+					statusLabel.TextColor3 = ACCENT
+				else
+					statusLabel.Text = "Clipboard not supported here"
+					statusLabel.TextColor3 = MUTED
+				end
+			end)
+
+			local nameLabel = label(headBtn, base.owner, 14, TEXT)
+			nameLabel.Size = UDim2.new(1, 0, 0, 18)
+			nameLabel.Position = UDim2.new(0, 0, 0, 2)
+			nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
+
+			local sub = label(
+				headBtn,
+				string.format("%d brainrots  -  total %s", base.count, formatGen(base.total)),
+				11,
+				ACCENT,
+				Enum.Font.GothamMedium
+			)
+			sub.Size = UDim2.new(1, 0, 0, 14)
+			sub.Position = UDim2.new(0, 0, 0, 19)
+
+			-- items
+			local limit = expanded[base.plot] and #base.items or math.min(#base.items, MAX_PREVIEW)
+			for k = 1, limit do
+				local it = base.items[k]
+				local line = label(card, "", 12, TEXT, Enum.Font.GothamMedium)
+				line.LayoutOrder = k
+				line.RichText = true
+				line.Size = UDim2.new(1, 0, 0, 16)
+				line.TextTruncate = Enum.TextTruncate.AtEnd
+				local mut = it.mutation ~= "" and (' <font color="#ffd24a">[' .. esc(it.mutation) .. "]</font>") or ""
+				line.Text = string.format(
+					'<font color="#%s">%s</font>%s  <font color="#9aa59f">%s</font>',
+					hex(itemColor(it.rarity)),
+					esc(it.name .. (it.count > 1 and (" x" .. it.count) or "")),
+					mut,
+					esc(it.genText)
+				)
+			end
+			if #base.items == 0 then
+				local empty = label(card, "(nothing in the base)", 12, MUTED, Enum.Font.GothamMedium)
+				empty.LayoutOrder = 1
+				empty.Size = UDim2.new(1, 0, 0, 16)
+			elseif limit < #base.items then
+				local more = label(card, "+" .. (#base.items - limit) .. " more (tap the name)", 11, MUTED, Enum.Font.GothamMedium)
+				more.LayoutOrder = 999
+				more.Size = UDim2.new(1, 0, 0, 14)
+			end
+		end
+	end
+	if shown == 0 then
+		local msg = Instance.new("Frame")
+		msg.Size = UDim2.new(1, -6, 0, 40)
+		msg.BackgroundTransparency = 1
+		msg.Parent = list
+		local l = label(msg, "No bases found", 13, MUTED, Enum.Font.GothamMedium)
+		l.Size = UDim2.new(1, 0, 1, 0)
+		l.TextXAlignment = Enum.TextXAlignment.Center
+	end
+end
+
+local function refresh(force)
+	local bases = scanAll()
+	lastBases = bases
+	local sig = signatureOf(bases)
+	if force or sig ~= lastSignature then
+		lastSignature = sig
+		render(bases)
+	end
+	statusLabel.Text = #bases .. " bases scanned"
+	statusLabel.TextColor3 = MUTED
+end
+
+-- ===== controls =====
+searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+	filterText = searchBox.Text:lower()
+	render(lastBases)
+	lastSignature = signatureOf(lastBases)
+end)
+
+refreshBtn.MouseButton1Click:Connect(function()
+	refresh(true)
+end)
+
+local function setAuto(on)
+	autoRefresh = on
+	autoBtn.BackgroundColor3 = on and ACCENT or ROW
+	autoBtn.TextColor3 = on and Color3.fromRGB(8, 20, 12) or ACCENT
+end
+autoBtn.MouseButton1Click:Connect(function()
+	setAuto(not autoRefresh)
+end)
+setAuto(true)
+
+_G.KyroPlazaFinder = {
+	destroy = function()
+		alive = false
+		for _, c in ipairs(connections) do
+			pcall(function()
+				c:Disconnect()
+			end)
+		end
+		if gui then
+			gui:Destroy()
+		end
+		_G.KyroPlazaFinder = nil
+	end,
+}
+
+closeBtn.MouseButton1Click:Connect(function()
+	_G.KyroPlazaFinder.destroy()
+end)
+
+local minimized = false
+miniBtn.MouseButton1Click:Connect(function()
+	minimized = not minimized
+	body.Visible = not minimized
+	miniBtn.Text = minimized and "+" or "-"
+	TweenService:Create(main, TweenInfo.new(0.15, Enum.EasingStyle.Quad), {
+		Size = UDim2.new(0, WIDTH, 0, minimized and MINI_H or FULL_H),
+	}):Play()
+end)
+
+-- drag (mouse + touch)
+do
+	local dragging = false
+	local dragStart, startPos
+	track(top.InputBegan:Connect(function(input)
+		if
+			input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch
+		then
+			dragging = true
+			dragStart = input.Position
+			startPos = main.Position
+			local changed
+			changed = input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+					changed:Disconnect()
+				end
+			end)
+		end
+	end))
+	track(UserInputService.InputChanged:Connect(function(input)
+		if
+			dragging
+			and (
+				input.UserInputType == Enum.UserInputType.MouseMovement
+				or input.UserInputType == Enum.UserInputType.Touch
+			)
+		then
+			local delta = input.Position - dragStart
+			main.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+		end
+	end))
+end
+
+-- auto scan loop
+task.spawn(function()
+	refresh(true)
+	while alive do
+		task.wait(2)
+		if alive and autoRefresh and body.Visible then
+			pcall(refresh, false)
+		end
+	end
+end)
