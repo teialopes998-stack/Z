@@ -1,0 +1,1031 @@
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local RS = game:GetService("ReplicatedStorage")
+local HttpService = game:GetService("HttpService")
+
+local LP = Players.LocalPlayer
+while not LP do
+	task.wait(0.1)
+	LP = Players.LocalPlayer
+end
+
+local CONFIG = "legend.json"
+
+local PURPLE = Color3.fromRGB(155, 90, 255)
+local PURPLE_SOFT = Color3.fromRGB(120, 70, 210)
+local VOID = Color3.fromRGB(12, 12, 16)
+local CARD = Color3.fromRGB(22, 20, 28)
+local INPUT = Color3.fromRGB(28, 26, 36)
+local WHITE = Color3.fromRGB(245, 245, 250)
+local DIM = Color3.fromRGB(140, 135, 155)
+local RED = Color3.fromRGB(200, 55, 55)
+local GREEN = Color3.fromRGB(55, 200, 110)
+
+local KEY_DISPLAY = {
+	ButtonA = "A", ButtonB = "B", ButtonX = "X", ButtonY = "Y",
+	ButtonL1 = "L1", ButtonR1 = "R1", ButtonL2 = "L2", ButtonR2 = "R2",
+	ButtonL3 = "L3", ButtonR3 = "R3",
+	ButtonStart = "Start", ButtonSelect = "Select", ButtonOptions = "Options",
+	DPadUp = "D-Up", DPadDown = "D-Down", DPadLeft = "D-Left", DPadRight = "D-Right",
+	Thumbstick1 = "LS", Thumbstick2 = "RS",
+	LeftShift = "L-Shift", RightShift = "R-Shift",
+	LeftControl = "L-Ctrl", RightControl = "R-Ctrl",
+	LeftAlt = "L-Alt", RightAlt = "R-Alt",
+	Return = "Enter", Backspace = "Bksp", Space = "Space",
+}
+
+local GAMEPAD_TYPES = {
+	[Enum.UserInputType.Gamepad1] = true,
+	[Enum.UserInputType.Gamepad2] = true,
+	[Enum.UserInputType.Gamepad3] = true,
+	[Enum.UserInputType.Gamepad4] = true,
+	[Enum.UserInputType.Gamepad5] = true,
+	[Enum.UserInputType.Gamepad6] = true,
+	[Enum.UserInputType.Gamepad7] = true,
+	[Enum.UserInputType.Gamepad8] = true,
+}
+
+local function displayKey(name)
+	return KEY_DISPLAY[name] or name
+end
+
+local function isBindable(input)
+	return input.UserInputType == Enum.UserInputType.Keyboard or GAMEPAD_TYPES[input.UserInputType] == true
+end
+
+local function corner(o, r)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r)
+	c.Parent = o
+	return c
+end
+
+local function stroke(o, col, th, tr)
+	local s = Instance.new("UIStroke")
+	s.Color = col
+	s.Thickness = th or 1
+	s.Transparency = tr or 0.3
+	s.Parent = o
+	return s
+end
+
+local function tween(obj, props, t)
+	local tw = TweenService:Create(obj, TweenInfo.new(t or 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props)
+	tw:Play()
+	return tw
+end
+
+pcall(function()
+	local pg = LP:FindFirstChild("PlayerGui")
+	if pg then
+		for _, n in ipairs({ "LegendLagger", "LegendLagger", "LegendLagger", "Legend" }) do
+			local old = pg:FindFirstChild(n)
+			if old then old:Destroy() end
+		end
+	end
+	if gethui then
+		for _, g in ipairs(gethui():GetChildren()) do
+			if g.Name == "Legend" or g.Name == "LegendLagger" or g.Name == "LegendLagger" then
+				g:Destroy()
+			end
+		end
+	end
+end)
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "Legend"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.DisplayOrder = 999
+pcall(function()
+	if gethui then gui.Parent = gethui() end
+end)
+if not gui.Parent then
+	gui.Parent = LP:WaitForChild("PlayerGui")
+end
+
+local W, H = 260, 299
+local collapsedH = 110
+
+local Main = Instance.new("Frame")
+Main.Name = "Main"
+Main.Size = UDim2.fromOffset(W, H)
+Main.Position = UDim2.new(0.5, -W / 2, 0.5, -H / 2)
+Main.BackgroundColor3 = VOID
+Main.BorderSizePixel = 0
+Main.ClipsDescendants = true
+Main.Active = true
+Main.Parent = gui
+corner(Main, 16)
+stroke(Main, PURPLE, 1.4, 0.45)
+
+local MainBg = Instance.new("ImageLabel")
+MainBg.Size = UDim2.new(1, 0, 1, 0)
+MainBg.Position = UDim2.fromOffset(0, 0)
+MainBg.BackgroundTransparency = 1
+MainBg.Image = "rbxassetid://85561044694979"
+MainBg.ScaleType = Enum.ScaleType.Crop
+MainBg.ZIndex = 1
+MainBg.Parent = Main
+corner(MainBg, 16)
+
+local header = Instance.new("Frame")
+header.Size = UDim2.new(1, 0, 0, 62)
+header.BackgroundTransparency = 1
+header.ZIndex = 5
+header.Parent = Main
+
+local TitleImg = Instance.new("ImageLabel")
+TitleImg.BackgroundTransparency = 1
+TitleImg.Size = UDim2.new(1, -64, 0, 48)
+TitleImg.Position = UDim2.fromOffset(6, 6)
+TitleImg.Image = "rbxassetid://100574029267859"
+TitleImg.ScaleType = Enum.ScaleType.Fit
+TitleImg.ZIndex = 6
+TitleImg.Parent = header
+
+local gearBtn = Instance.new("TextButton")
+gearBtn.Size = UDim2.fromOffset(28, 28)
+gearBtn.Position = UDim2.new(1, -74, 0, 16)
+gearBtn.BackgroundColor3 = INPUT
+gearBtn.Text = "⚙"
+gearBtn.Font = Enum.Font.GothamBold
+gearBtn.TextSize = 15
+gearBtn.TextColor3 = WHITE
+gearBtn.AutoButtonColor = false
+gearBtn.ZIndex = 6
+gearBtn.Parent = header
+corner(gearBtn, 8)
+stroke(gearBtn, DIM, 1, 0.6)
+
+local minBtn = Instance.new("TextButton")
+minBtn.Size = UDim2.fromOffset(28, 28)
+minBtn.Position = UDim2.new(1, -40, 0, 16)
+minBtn.BackgroundColor3 = INPUT
+minBtn.Text = "-"
+minBtn.Font = Enum.Font.GothamBold
+minBtn.TextSize = 16
+minBtn.TextColor3 = WHITE
+minBtn.AutoButtonColor = false
+minBtn.ZIndex = 6
+minBtn.Parent = header
+corner(minBtn, 8)
+stroke(minBtn, DIM, 1, 0.6)
+
+local powerLbl = Instance.new("TextLabel")
+powerLbl.BackgroundTransparency = 1
+powerLbl.Position = UDim2.fromOffset(16, 70)
+powerLbl.Size = UDim2.new(1, -32, 0, 14)
+powerLbl.Text = "POWER"
+powerLbl.Font = Enum.Font.GothamBold
+powerLbl.TextSize = 10
+powerLbl.TextColor3 = DIM
+powerLbl.TextXAlignment = Enum.TextXAlignment.Left
+powerLbl.ZIndex = 5
+powerLbl.Parent = Main
+
+local powerRow = Instance.new("Frame")
+powerRow.Size = UDim2.new(1, -32, 0, 32)
+powerRow.Position = UDim2.fromOffset(16, 86)
+powerRow.BackgroundColor3 = INPUT
+powerRow.BorderSizePixel = 0
+powerRow.ZIndex = 5
+powerRow.Parent = Main
+corner(powerRow, 10)
+stroke(powerRow, Color3.fromRGB(50, 45, 70), 1, 0.4)
+
+local minusBtn = Instance.new("TextButton")
+minusBtn.Size = UDim2.fromOffset(32, 32)
+minusBtn.BackgroundTransparency = 1
+minusBtn.Text = "-"
+minusBtn.Font = Enum.Font.GothamBold
+minusBtn.TextSize = 16
+minusBtn.TextColor3 = WHITE
+minusBtn.AutoButtonColor = false
+minusBtn.ZIndex = 6
+minusBtn.Parent = powerRow
+
+local plusBtn = Instance.new("TextButton")
+plusBtn.Size = UDim2.fromOffset(32, 32)
+plusBtn.Position = UDim2.new(1, -32, 0, 0)
+plusBtn.BackgroundTransparency = 1
+plusBtn.Text = "+"
+plusBtn.Font = Enum.Font.GothamBold
+plusBtn.TextSize = 16
+plusBtn.TextColor3 = WHITE
+plusBtn.AutoButtonColor = false
+plusBtn.ZIndex = 6
+plusBtn.Parent = powerRow
+
+local PowerBox = Instance.new("TextBox")
+PowerBox.Position = UDim2.fromOffset(32, 0)
+PowerBox.Size = UDim2.new(1, -64, 1, 0)
+PowerBox.BackgroundTransparency = 1
+PowerBox.Text = "13000"
+PowerBox.Font = Enum.Font.GothamBlack
+PowerBox.TextSize = 14
+PowerBox.TextColor3 = PURPLE
+PowerBox.TextXAlignment = Enum.TextXAlignment.Center
+PowerBox.ClearTextOnFocus = false
+PowerBox.ZIndex = 6
+PowerBox.Parent = powerRow
+
+local keyLbl = Instance.new("TextLabel")
+keyLbl.BackgroundTransparency = 1
+keyLbl.Position = UDim2.fromOffset(16, 128)
+keyLbl.Size = UDim2.new(0.48, -20, 0, 14)
+keyLbl.Text = "PACKET KEY"
+keyLbl.Font = Enum.Font.GothamBold
+keyLbl.TextSize = 10
+keyLbl.TextColor3 = DIM
+keyLbl.TextXAlignment = Enum.TextXAlignment.Left
+keyLbl.ZIndex = 5
+keyLbl.Parent = Main
+
+local KeyBtn = Instance.new("TextButton")
+KeyBtn.Position = UDim2.fromOffset(16, 144)
+KeyBtn.Size = UDim2.new(0.48, -20, 0, 30)
+KeyBtn.BackgroundColor3 = INPUT
+KeyBtn.Text = "V"
+KeyBtn.Font = Enum.Font.GothamBlack
+KeyBtn.TextSize = 13
+KeyBtn.TextColor3 = WHITE
+KeyBtn.AutoButtonColor = false
+KeyBtn.ZIndex = 5
+KeyBtn.Parent = Main
+corner(KeyBtn, 10)
+stroke(KeyBtn, Color3.fromRGB(50, 45, 70), 1, 0.4)
+
+local walkKeyLbl = Instance.new("TextLabel")
+walkKeyLbl.BackgroundTransparency = 1
+walkKeyLbl.Position = UDim2.new(0.52, 4, 0, 128)
+walkKeyLbl.Size = UDim2.new(0.48, -20, 0, 14)
+walkKeyLbl.Text = "WALK KEY"
+walkKeyLbl.Font = Enum.Font.GothamBold
+walkKeyLbl.TextSize = 10
+walkKeyLbl.TextColor3 = DIM
+walkKeyLbl.TextXAlignment = Enum.TextXAlignment.Left
+walkKeyLbl.ZIndex = 5
+walkKeyLbl.Parent = Main
+
+local WalkKeyBtn = Instance.new("TextButton")
+WalkKeyBtn.Position = UDim2.new(0.52, 4, 0, 144)
+WalkKeyBtn.Size = UDim2.new(0.48, -20, 0, 30)
+WalkKeyBtn.BackgroundColor3 = INPUT
+WalkKeyBtn.Text = "B"
+WalkKeyBtn.Font = Enum.Font.GothamBlack
+WalkKeyBtn.TextSize = 13
+WalkKeyBtn.TextColor3 = WHITE
+WalkKeyBtn.AutoButtonColor = false
+WalkKeyBtn.ZIndex = 5
+WalkKeyBtn.Parent = Main
+corner(WalkKeyBtn, 10)
+stroke(WalkKeyBtn, Color3.fromRGB(50, 45, 70), 1, 0.4)
+
+local walkSecLbl = Instance.new("TextLabel")
+walkSecLbl.BackgroundTransparency = 1
+walkSecLbl.Position = UDim2.fromOffset(16, 184)
+walkSecLbl.Size = UDim2.new(1, -32, 0, 14)
+walkSecLbl.Text = "CFRAME WALK"
+walkSecLbl.Font = Enum.Font.GothamBold
+walkSecLbl.TextSize = 10
+walkSecLbl.TextColor3 = DIM
+walkSecLbl.TextXAlignment = Enum.TextXAlignment.Left
+walkSecLbl.ZIndex = 5
+walkSecLbl.Parent = Main
+
+local walkCard = Instance.new("Frame")
+walkCard.Size = UDim2.new(1, -32, 0, 48)
+walkCard.Position = UDim2.fromOffset(16, 200)
+walkCard.BackgroundColor3 = CARD
+walkCard.BorderSizePixel = 0
+walkCard.ZIndex = 5
+walkCard.Parent = Main
+corner(walkCard, 12)
+stroke(walkCard, Color3.fromRGB(45, 40, 65), 1, 0.5)
+
+local studsLbl = Instance.new("TextLabel")
+studsLbl.BackgroundTransparency = 1
+studsLbl.Position = UDim2.fromOffset(10, 6)
+studsLbl.Size = UDim2.fromOffset(40, 14)
+studsLbl.Text = "studs"
+studsLbl.Font = Enum.Font.GothamMedium
+studsLbl.TextSize = 11
+studsLbl.TextColor3 = DIM
+studsLbl.TextXAlignment = Enum.TextXAlignment.Left
+studsLbl.ZIndex = 6
+studsLbl.Parent = walkCard
+
+local studsBox = Instance.new("TextBox")
+studsBox.Position = UDim2.fromOffset(10, 22)
+studsBox.Size = UDim2.fromOffset(46, 20)
+studsBox.BackgroundColor3 = INPUT
+studsBox.Text = "8"
+studsBox.Font = Enum.Font.GothamBold
+studsBox.TextSize = 12
+studsBox.TextColor3 = WHITE
+studsBox.ClearTextOnFocus = false
+studsBox.ZIndex = 6
+studsBox.Parent = walkCard
+corner(studsBox, 6)
+
+local delayLbl = Instance.new("TextLabel")
+delayLbl.BackgroundTransparency = 1
+delayLbl.Position = UDim2.fromOffset(66, 6)
+delayLbl.Size = UDim2.fromOffset(40, 14)
+delayLbl.Text = "delay"
+delayLbl.Font = Enum.Font.GothamMedium
+delayLbl.TextSize = 11
+delayLbl.TextColor3 = DIM
+delayLbl.TextXAlignment = Enum.TextXAlignment.Left
+delayLbl.ZIndex = 6
+delayLbl.Parent = walkCard
+
+local delayBox = Instance.new("TextBox")
+delayBox.Position = UDim2.fromOffset(66, 22)
+delayBox.Size = UDim2.fromOffset(46, 20)
+delayBox.BackgroundColor3 = INPUT
+delayBox.Text = "0.1"
+delayBox.Font = Enum.Font.GothamBold
+delayBox.TextSize = 12
+delayBox.TextColor3 = WHITE
+delayBox.ClearTextOnFocus = false
+delayBox.ZIndex = 6
+delayBox.Parent = walkCard
+corner(delayBox, 6)
+
+local WalkBtn = Instance.new("TextButton")
+WalkBtn.Position = UDim2.new(1, -78, 0.5, -14)
+WalkBtn.Size = UDim2.fromOffset(66, 28)
+WalkBtn.BackgroundColor3 = INPUT
+WalkBtn.Text = "WALK"
+WalkBtn.Font = Enum.Font.GothamBold
+WalkBtn.TextSize = 12
+WalkBtn.TextColor3 = WHITE
+WalkBtn.AutoButtonColor = false
+WalkBtn.ZIndex = 6
+WalkBtn.Parent = walkCard
+corner(WalkBtn, 8)
+stroke(WalkBtn, Color3.fromRGB(50, 45, 70), 1, 0.4)
+
+local StartBtn = Instance.new("TextButton")
+StartBtn.Position = UDim2.fromOffset(16, 252)
+StartBtn.Size = UDim2.new(1, -32, 0, 36)
+StartBtn.BackgroundColor3 = PURPLE
+StartBtn.Text = "START"
+StartBtn.Font = Enum.Font.GothamBlack
+StartBtn.TextSize = 14
+StartBtn.TextColor3 = WHITE
+StartBtn.AutoButtonColor = false
+StartBtn.ZIndex = 5
+StartBtn.Parent = Main
+corner(StartBtn, 12)
+
+local SettingsWin = Instance.new("Frame")
+SettingsWin.Name = "SettingsWin"
+SettingsWin.Size = UDim2.fromOffset(220, 120)
+SettingsWin.Position = UDim2.new(0.5, -110, 0.5, -60)
+SettingsWin.BackgroundColor3 = CARD
+SettingsWin.BorderSizePixel = 0
+SettingsWin.ClipsDescendants = true
+SettingsWin.ZIndex = 20
+SettingsWin.Visible = false
+SettingsWin.Parent = gui
+corner(SettingsWin, 14)
+stroke(SettingsWin, PURPLE, 1.2, 0.35)
+
+local SettingsBg = Instance.new("ImageLabel")
+SettingsBg.Size = UDim2.new(1, 0, 1, 0)
+SettingsBg.Position = UDim2.fromOffset(0, 0)
+SettingsBg.BackgroundTransparency = 1
+SettingsBg.Image = "rbxassetid://85561044694979"
+SettingsBg.ScaleType = Enum.ScaleType.Crop
+SettingsBg.ZIndex = 20
+SettingsBg.Parent = SettingsWin
+corner(SettingsBg, 14)
+
+local swHeader = Instance.new("Frame")
+swHeader.Size = UDim2.new(1, 0, 0, 38)
+swHeader.BackgroundTransparency = 1
+swHeader.ZIndex = 21
+swHeader.Parent = SettingsWin
+
+local swTitle = Instance.new("TextLabel")
+swTitle.BackgroundTransparency = 1
+swTitle.Size = UDim2.new(1, -46, 0, 38)
+swTitle.Position = UDim2.fromOffset(14, 0)
+swTitle.Text = "⚙  SETTINGS"
+swTitle.Font = Enum.Font.GothamBlack
+swTitle.TextSize = 13
+swTitle.TextColor3 = WHITE
+swTitle.TextXAlignment = Enum.TextXAlignment.Left
+swTitle.ZIndex = 22
+swTitle.Parent = swHeader
+
+local swClose = Instance.new("TextButton")
+swClose.Size = UDim2.fromOffset(26, 26)
+swClose.Position = UDim2.new(1, -36, 0, 6)
+swClose.BackgroundColor3 = INPUT
+swClose.Text = "×"
+swClose.Font = Enum.Font.GothamBold
+swClose.TextSize = 16
+swClose.TextColor3 = WHITE
+swClose.AutoButtonColor = false
+swClose.ZIndex = 22
+swClose.Parent = swHeader
+corner(swClose, 7)
+stroke(swClose, DIM, 1, 0.6)
+
+local autoCframeState
+
+local function saveConfig()
+	pcall(function()
+		if writefile and autoCframeState then
+			local posX = Main.Position.X.Scale
+			local posY = Main.Position.Y.Scale
+			local posOX = Main.Position.X.Offset
+			local posOY = Main.Position.Y.Offset
+			
+			writefile(CONFIG, HttpService:JSONEncode({
+				Power = intensity,
+				Keybind = toggleKeyName,
+				WalkKeybind = walkKeyName,
+				WalkStuds = walkStuds,
+				WalkDelay = walkDelay,
+				AutoCframe = autoCframeState.on,
+				PosX = posX,
+				PosY = posY,
+				PosOX = posOX,
+				PosOY = posOY
+			}))
+		end
+	end)
+end
+
+local function loadConfig()
+	if not (readfile and isfile and isfile(CONFIG)) then return end
+	local ok, cfg = pcall(function() return HttpService:JSONDecode(readfile(CONFIG)) end)
+	if not (ok and type(cfg) == "table") then return end
+	if tonumber(cfg.Power) then
+		intensity = clampPower(cfg.Power)
+		refreshPower()
+	end
+	if type(cfg.Keybind) == "string" and cfg.Keybind ~= "" then
+		local ok2, k = pcall(function() return Enum.KeyCode[cfg.Keybind] end)
+		if ok2 and k then toggleKeyName = cfg.Keybind; toggleKey = k; KeyBtn.Text = displayKey(toggleKeyName) end
+	end
+	if type(cfg.WalkKeybind) == "string" and cfg.WalkKeybind ~= "" then
+		local ok3, k = pcall(function() return Enum.KeyCode[cfg.WalkKeybind] end)
+		if ok3 and k then walkKeyName = cfg.WalkKeybind; walkKey = k; WalkKeyBtn.Text = displayKey(walkKeyName) end
+	end
+	if tonumber(cfg.WalkStuds) then
+		walkStuds = math.clamp(math.floor(cfg.WalkStuds), 1, 500)
+		studsBox.Text = tostring(walkStuds)
+	end
+	if tonumber(cfg.WalkDelay) then
+		walkDelay = math.clamp(cfg.WalkDelay, 0.01, 2)
+		delayBox.Text = tostring(walkDelay)
+	end
+	if type(cfg.AutoCframe) == "boolean" and autoCframeState then
+		autoCframeState.on = cfg.AutoCframe
+		if autoCframeState.paint then autoCframeState.paint() end
+	end
+	
+	if tonumber(cfg.PosX) and tonumber(cfg.PosY) and tonumber(cfg.PosOX) and tonumber(cfg.PosOY) then
+		Main.Position = UDim2.new(cfg.PosX, cfg.PosOX, cfg.PosY, cfg.PosOY)
+	end
+end
+
+local function makePill(parent, labelText, defaultOn)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, -24, 0, 44)
+	row.BackgroundColor3 = INPUT
+	row.BorderSizePixel = 0
+	row.ZIndex = 21
+	row.Parent = parent
+	corner(row, 10)
+	stroke(row, Color3.fromRGB(50, 45, 70), 1, 0.45)
+
+	local lbl = Instance.new("TextLabel")
+	lbl.BackgroundTransparency = 1
+	lbl.Size = UDim2.new(1, -80, 1, 0)
+	lbl.Position = UDim2.fromOffset(12, 0)
+	lbl.Text = labelText
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 12
+	lbl.TextColor3 = WHITE
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.ZIndex = 22
+	lbl.Parent = row
+
+	local pill = Instance.new("Frame")
+	pill.Size = UDim2.fromOffset(40, 20)
+	pill.Position = UDim2.new(1, -52, 0.5, -10)
+	pill.BackgroundColor3 = Color3.fromRGB(45, 42, 58)
+	pill.BorderSizePixel = 0
+	pill.ZIndex = 22
+	pill.Parent = row
+	corner(pill, 10)
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.fromOffset(16, 16)
+	knob.Position = UDim2.fromOffset(2, 2)
+	knob.BackgroundColor3 = WHITE
+	knob.BorderSizePixel = 0
+	knob.ZIndex = 23
+	knob.Parent = pill
+	corner(knob, 8)
+
+	local btn = Instance.new("TextButton")
+	btn.BackgroundTransparency = 1
+	btn.Size = UDim2.new(1, 0, 1, 0)
+	btn.Text = ""
+	btn.ZIndex = 24
+	btn.Parent = row
+
+	local state = { on = defaultOn and true or false }
+
+	local function paint()
+		if state.on then
+			tween(pill, { BackgroundColor3 = PURPLE }, 0.18)
+			tween(knob, { Position = UDim2.fromOffset(22, 2) }, 0.18)
+		else
+			tween(pill, { BackgroundColor3 = Color3.fromRGB(45, 42, 58) }, 0.18)
+			tween(knob, { Position = UDim2.fromOffset(2, 2) }, 0.18)
+		end
+	end
+
+	state.paint = paint
+
+	btn.MouseButton1Click:Connect(function()
+		state.on = not state.on
+		paint()
+		if state.onChanged then
+			state.onChanged(state.on)
+		end
+		saveConfig()
+	end)
+
+	paint()
+	return state
+end
+
+autoCframeState = makePill(SettingsWin, "Auto Cframe on Start", false)
+for _, child in ipairs(SettingsWin:GetChildren()) do
+	if child:IsA("Frame") and child ~= swHeader then
+		child.Position = UDim2.fromOffset(12, 50)
+		break
+	end
+end
+
+local function openSettings()
+	SettingsWin.Visible = true
+	SettingsWin.Size = UDim2.fromOffset(180, 96)
+	SettingsWin.Position = UDim2.new(0.5, -90, 0.5, -48)
+	tween(SettingsWin, {
+		Size = UDim2.fromOffset(220, 120),
+		Position = UDim2.new(0.5, -110, 0.5, -60),
+	}, 0.22)
+end
+
+local function closeSettings()
+	tween(SettingsWin, {
+		Size = UDim2.fromOffset(180, 96),
+		Position = UDim2.new(0.5, -90, 0.5, -48),
+	}, 0.18)
+	task.delay(0.19, function()
+		SettingsWin.Visible = false
+	end)
+end
+
+gearBtn.MouseButton1Click:Connect(function()
+	if SettingsWin.Visible then
+		closeSettings()
+	else
+		openSettings()
+	end
+end)
+
+swClose.MouseButton1Click:Connect(closeSettings)
+
+local swDragging = false
+local swDragStart = nil
+local swStartPos = nil
+
+swHeader.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		swDragging = true
+		swDragStart = input.Position
+		swStartPos = SettingsWin.AbsolutePosition
+	end
+end)
+
+UIS.InputChanged:Connect(function(input)
+	if not swDragging then return end
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		local d = input.Position - swDragStart
+		local newX = swStartPos.X + d.X
+		local newY = swStartPos.Y + d.Y
+		
+		local cam = workspace.CurrentCamera
+		if cam then
+			local vs = cam.ViewportSize
+			newX = math.clamp(newX, 0, math.max(0, vs.X - SettingsWin.AbsoluteSize.X))
+			newY = math.clamp(newY, 0, math.max(0, vs.Y - SettingsWin.AbsoluteSize.Y))
+			SettingsWin.Position = UDim2.fromScale(newX / vs.X, newY / vs.Y)
+		else
+			SettingsWin.Position = UDim2.fromOffset(newX, newY)
+		end
+	end
+end)
+
+UIS.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		swDragging = false
+	end
+end)
+
+local lagging = false
+local walking = false
+local intensity = 13000
+local toggleKey = Enum.KeyCode.V
+local toggleKeyName = "V"
+local walkKey = Enum.KeyCode.B
+local walkKeyName = "B"
+local walkStuds = 8
+local walkDelay = 0.1
+local listening = false
+local listeningWalk = false
+local isCollapsed = false
+local Event = nil
+local lagThread = nil
+local walkThread = nil
+local autoWalkFromPacket = false
+
+local content = {
+	powerLbl, powerRow, keyLbl, KeyBtn, walkKeyLbl, WalkKeyBtn,
+	walkSecLbl, walkCard, StartBtn
+}
+
+local function paintActivate()
+	local ti = TweenInfo.new(0.2, Enum.EasingStyle.Quad)
+	if lagging then
+		StartBtn.Text = "STOP"
+		TweenService:Create(StartBtn, ti, { BackgroundColor3 = RED }):Play()
+		StartBtn.TextColor3 = WHITE
+	else
+		StartBtn.Text = "START"
+		TweenService:Create(StartBtn, ti, { BackgroundColor3 = PURPLE }):Play()
+		StartBtn.TextColor3 = WHITE
+	end
+end
+
+local function paintWalk()
+	if walking then
+		WalkBtn.Text = "STOP"
+		WalkBtn.TextColor3 = GREEN
+		tween(WalkBtn, { BackgroundColor3 = Color3.fromRGB(25, 45, 32) }, 0.18)
+	else
+		WalkBtn.Text = "WALK"
+		WalkBtn.TextColor3 = WHITE
+		tween(WalkBtn, { BackgroundColor3 = INPUT }, 0.18)
+	end
+end
+
+local function setWalking(on)
+	if on == walking then
+		paintWalk()
+		return
+	end
+	if not on then
+		autoWalkFromPacket = false
+	end
+	walking = on and true or false
+	paintWalk()
+	if walking then
+		local studs = math.clamp(math.floor(tonumber(walkStuds) or 8), 1, 500)
+		local delay = math.clamp(tonumber(walkDelay) or 0.1, 0.01, 2)
+		walkThread = task.spawn(function()
+			while walking do
+				local char = LP.Character
+				local hrp = char and char:FindFirstChild("HumanoidRootPart")
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				if hrp and hum then
+					local dir = hum.MoveDirection
+					if dir.Magnitude > 0.1 then
+						pcall(function()
+							local origin = hrp.Position
+							local moveDir = dir.Unit
+							local maxDist = studs
+							local params = RaycastParams.new()
+							params.FilterType = Enum.RaycastFilterType.Exclude
+							params.FilterDescendantsInstances = { char }
+							params.IgnoreWater = true
+							local result = workspace:Raycast(origin, moveDir * (maxDist + 2.2), params)
+							local travel = maxDist
+							if result then
+								travel = math.max(0, (result.Position - origin).Magnitude - 2.2)
+							end
+							if travel > 0.05 then
+								hrp.CFrame = hrp.CFrame + moveDir * travel
+							end
+						end)
+					end
+				end
+				task.wait(delay)
+			end
+		end)
+	else
+		if walkThread then
+			pcall(task.cancel, walkThread)
+			walkThread = nil
+		end
+	end
+end
+
+local function clampPower(v)
+	v = tonumber(v)
+	if not v then return intensity end
+	return math.clamp(math.floor(v), 1000, 100000)
+end
+
+local function refreshPower()
+	PowerBox.Text = tostring(intensity)
+end
+
+local netRef = nil
+
+local function getNet()
+	if netRef and netRef.Parent then return netRef end
+	local ok, net = pcall(function()
+		local pkgs = RS:FindFirstChild("Packages")
+		if not pkgs then pkgs = RS:WaitForChild("Packages", 5) end
+		if not pkgs then return nil end
+		local n = pkgs:FindFirstChild("Net")
+		if not n then n = pkgs:WaitForChild("Net", 5) end
+		return n
+	end)
+	if ok and net then netRef = net; return net end
+	return nil
+end
+
+local function findLagEvent()
+	local net = getNet()
+	if not net then return nil end
+	local kids = net:GetChildren()
+	if kids[6] and kids[6]:IsA("RemoteEvent") then return kids[6] end
+	if kids[230] and kids[230]:IsA("RemoteEvent") then return kids[230] end
+	for i = #kids, 1, -1 do
+		local obj = kids[i]
+		if obj and obj:IsA("RemoteEvent") then return obj end
+	end
+	return nil
+end
+
+task.spawn(function()
+	for _ = 1, 40 do
+		Event = findLagEvent()
+		if Event then break end
+		task.wait(0.5)
+	end
+end)
+
+local function resolveEvent()
+	Event = findLagEvent()
+	return Event
+end
+
+local function startLagging()
+	if lagging then return end
+	intensity = clampPower(PowerBox.Text)
+	refreshPower()
+	if not Event or not Event.Parent then resolveEvent() end
+	if not Event then resolveEvent() end
+	if not Event then return end
+
+	lagging = true
+	paintActivate()
+
+	if autoCframeState.on and not walking then
+		autoWalkFromPacket = true
+		setWalking(true)
+	end
+
+	local power = math.clamp(math.floor(tonumber(intensity) or 13000), 100, 100000)
+	local payload = table.create(power, function() end)
+
+	lagThread = task.spawn(function()
+		while lagging do
+			for _ = 1, 3 do
+				pcall(function()
+					if Event then Event:FireServer(payload) end
+				end)
+			end
+			task.wait(0.01)
+		end
+	end)
+end
+
+local function stopLagging()
+	if not lagging then return end
+	lagging = false
+	if lagThread then pcall(task.cancel, lagThread); lagThread = nil end
+	if autoWalkFromPacket and walking then
+		autoWalkFromPacket = false
+		setWalking(false)
+	end
+	paintActivate()
+end
+
+local function setCollapsed(on)
+	isCollapsed = on
+	if on then
+		minBtn.Text = "+"
+		for _, el in ipairs(content) do el.Visible = false end
+		StartBtn.Visible = true
+		StartBtn.Position = UDim2.fromOffset(16, 66)
+		StartBtn.Size = UDim2.new(1, -32, 0, 36)
+		StartBtn.TextSize = 13
+		tween(Main, { Size = UDim2.fromOffset(W, collapsedH) }, 0.22)
+	else
+		minBtn.Text = "-"
+		StartBtn.Position = UDim2.fromOffset(16, 252)
+		StartBtn.Size = UDim2.new(1, -32, 0, 36)
+		StartBtn.TextSize = 14
+		tween(Main, { Size = UDim2.fromOffset(W, H) }, 0.22)
+		task.delay(0.12, function()
+			if not isCollapsed then
+				for _, el in ipairs(content) do el.Visible = true end
+			end
+		end)
+	end
+end
+
+StartBtn.MouseButton1Click:Connect(function()
+	if lagging then stopLagging() else startLagging() end
+end)
+
+WalkBtn.MouseButton1Click:Connect(function()
+	setWalking(not walking)
+end)
+
+minusBtn.MouseButton1Click:Connect(function()
+	intensity = clampPower(intensity - 1000)
+	refreshPower()
+	saveConfig()
+end)
+
+plusBtn.MouseButton1Click:Connect(function()
+	intensity = clampPower(intensity + 1000)
+	refreshPower()
+	saveConfig()
+end)
+
+PowerBox.FocusLost:Connect(function()
+	intensity = clampPower(PowerBox.Text)
+	refreshPower()
+	saveConfig()
+end)
+
+studsBox.FocusLost:Connect(function()
+	local s = tonumber(studsBox.Text)
+	if s then walkStuds = math.clamp(math.floor(s), 1, 500) end
+	studsBox.Text = tostring(walkStuds)
+	saveConfig()
+end)
+
+delayBox.FocusLost:Connect(function()
+	local d = tonumber(delayBox.Text)
+	if d then walkDelay = math.clamp(d, 0.01, 2) end
+	delayBox.Text = tostring(walkDelay)
+	saveConfig()
+end)
+
+KeyBtn.MouseButton1Click:Connect(function()
+	if listening or listeningWalk then return end
+	listening = true
+	KeyBtn.Text = "..."
+	tween(KeyBtn, { BackgroundColor3 = PURPLE_SOFT }, 0.15)
+end)
+
+WalkKeyBtn.MouseButton1Click:Connect(function()
+	if listening or listeningWalk then return end
+	listeningWalk = true
+	WalkKeyBtn.Text = "..."
+	tween(WalkKeyBtn, { BackgroundColor3 = PURPLE_SOFT }, 0.15)
+end)
+
+minBtn.MouseButton1Click:Connect(function()
+	setCollapsed(not isCollapsed)
+end)
+
+StartBtn.MouseEnter:Connect(function()
+	if lagging then
+		tween(StartBtn, { BackgroundColor3 = Color3.fromRGB(220, 70, 70) }, 0.15)
+	else
+		tween(StartBtn, { BackgroundColor3 = Color3.fromRGB(175, 110, 255) }, 0.15)
+	end
+end)
+StartBtn.MouseLeave:Connect(function()
+	if lagging then
+		tween(StartBtn, { BackgroundColor3 = RED }, 0.15)
+	else
+		tween(StartBtn, { BackgroundColor3 = PURPLE }, 0.15)
+	end
+end)
+
+UIS.InputBegan:Connect(function(input, gpe)
+	if listening then
+		if isBindable(input) then
+			local name = input.KeyCode.Name
+			if name == "Unknown" or name == "Escape" then
+				listening = false
+				KeyBtn.Text = displayKey(toggleKeyName)
+				tween(KeyBtn, { BackgroundColor3 = INPUT }, 0.15)
+				return
+			end
+			toggleKey = input.KeyCode
+			toggleKeyName = name
+			KeyBtn.Text = displayKey(name)
+			tween(KeyBtn, { BackgroundColor3 = INPUT }, 0.15)
+			listening = false
+			saveConfig()
+		end
+		return
+	end
+	if listeningWalk then
+		if isBindable(input) then
+			local name = input.KeyCode.Name
+			if name == "Unknown" or name == "Escape" then
+				listeningWalk = false
+				WalkKeyBtn.Text = displayKey(walkKeyName)
+				tween(WalkKeyBtn, { BackgroundColor3 = INPUT }, 0.15)
+				return
+			end
+			walkKey = input.KeyCode
+			walkKeyName = name
+			WalkKeyBtn.Text = displayKey(name)
+			tween(WalkKeyBtn, { BackgroundColor3 = INPUT }, 0.15)
+			listeningWalk = false
+			saveConfig()
+		end
+		return
+	end
+	if gpe then return end
+	if not isBindable(input) then return end
+	if input.KeyCode == toggleKey then
+		if lagging then stopLagging() else startLagging() end
+	elseif input.KeyCode == walkKey then
+		setWalking(not walking)
+	end
+end)
+
+local dragging = false
+local dragStart = nil
+local startPos = nil
+
+header.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		startPos = Main.AbsolutePosition
+	end
+end)
+
+UIS.InputChanged:Connect(function(input)
+	if not dragging then return end
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		local d = input.Position - dragStart
+		local newX = startPos.X + d.X
+		local newY = startPos.Y + d.Y
+		
+		local cam = workspace.CurrentCamera
+		if cam then
+			local vs = cam.ViewportSize
+			newX = math.clamp(newX, 0, math.max(0, vs.X - Main.AbsoluteSize.X))
+			newY = math.clamp(newY, 0, math.max(0, vs.Y - Main.AbsoluteSize.Y))
+		end
+		
+		if cam then
+			local vs = cam.ViewportSize
+			Main.Position = UDim2.fromScale(newX / vs.X, newY / vs.Y)
+		else
+			Main.Position = UDim2.fromOffset(newX, newY)
+		end
+	end
+end)
+
+UIS.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = false
+		saveConfig()
+	end
+end)
+
+task.defer(function()
+	loadConfig()
+	paintActivate()
+	paintWalk()
+end)
