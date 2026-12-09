@@ -1,0 +1,22 @@
+local SONG_ID  = "rbxassetid://126107591945718"
+local SONG_VOL = 0.7
+local SONG_POS = 34  -- timestamp to start from
+
+local snd = Instance.new("Sound")
+snd.SoundId            = SONG_ID
+snd.Volume             = SONG_VOL
+snd.Looped             = false
+snd.RollOffMode        = Enum.RollOffMode.InverseTapered
+snd.RollOffMinDistance = 10000
+snd.RollOffMaxDistance = 10000
+snd.TimePosition       = SONG_POS
+snd.Parent             = game:GetService("SoundService")
+
+if not snd.IsLoaded then
+    local loaded = false
+    task.spawn(function() snd.Loaded:Wait(); loaded = true end)
+    local t = 0
+    while not loaded and t < 0.5 do task.wait(0.05); t = t + 0.05 end
+end
+
+snd:Play()
